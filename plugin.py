@@ -70,21 +70,21 @@ plugin's stripped-down English-only classes silently "win" the shared
 (kanbun, vertical script, table hints, and Chinese/Japanese/Korean-specific
 guidance) would be quietly ignored, with no error raised — flags like
 ``--kanbun`` would parse fine but have no effect on the actual OCR prompt
-sent to the model. ``_register()``'s ``override`` parameter exists to
-prevent exactly that: for the modules this plugin extends, it forces this
-plugin's own copy to replace the base plugin's, regardless of which loaded
-first. See ``_register()``'s docstring below for the full explanation of
-which modules need ``override=True`` and which don't.
+sent to the model. ``override=True`` prevents exactly that: for the modules this plugin
+extends, it makes this plugin's own copy replace the base plugin's,
+regardless of which loaded first. The comment above ``_register`` below says
+which modules need it and which don't.
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib.util
+import functools
 import logging
-import sys
 from pathlib import Path
 from typing import Optional
+
+from src.runtime.plugin import register_plugin_module
 
 logger = logging.getLogger(__name__)
 
@@ -93,48 +93,17 @@ logger = logging.getLogger(__name__)
 _PLUGIN_DIR = Path(__file__).parent
 
 
-def _register(module_name: str, rel_path: str, override: bool = False) -> None:
-    """Load one of this plugin's own files and expose it under a shared ``src.*`` import path.
-
-    The base ``plugins/transcription/`` plugin registers its own English-only
-    versions of these same module names (e.g. ``src.services.image_processor_service``)
-    using the identical mechanism. Because plugins load in alphabetical folder
-    order, the base plugin's ``transcription`` folder is always loaded before
-    this plugin's ``transcription-ea`` folder, so the base plugin's modules
-    land in Python's module registry (``sys.modules``) first.
-
-    For a module this plugin only *falls back to* (currently just plugin
-    settings — see the registration call below), that's fine: skip
-    re-registering if something is already there. But for the five modules
-    below that this plugin *extends* with East-Asia-only capability (kanbun,
-    vertical script, table preservation, and so on), the base plugin's
-    stripped-down version must not be allowed to win — this plugin's version
-    has to replace it, even though it loads second. ``override=True`` does
-    that: it re-loads and overwrites the registry entry instead of leaving
-    the base plugin's copy in place.
-
-    Args:
-        module_name: The dotted import path to register the module under
-                     (e.g. ``'src.services.image_processor_service'``), matching
-                     the path other code already imports it from.
-        rel_path: The module's real file location, relative to this plugin's
-                  own folder (e.g. ``'src/services/image_processor_service.py'``).
-        override: If ``False`` (the default), do nothing when a module is
-                  already registered under ``module_name`` — first writer wins.
-                  If ``True``, always (re-)load this plugin's own copy and
-                  replace whatever is currently registered, even if the base
-                  plugin got there first.
-    """
-    if module_name in sys.modules and not override:
-        return
-    path = _PLUGIN_DIR / rel_path
-    if not path.exists():
-        return
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    if spec and spec.loader:
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = mod
-        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+# Each of this plugin's own files, filed under the name core looks for it by.
+# See register_plugin_module() in the sandbox's src/runtime/plugin.py.
+#
+# The base plugin files its English-only versions of the same names first
+# (plugins load in alphabetical folder order). For a module this plugin only
+# falls back to — its settings — that is fine, and the base plugin's stays.
+# For the modules it *extends* with East-Asia-only capability (kanbun,
+# vertical script, table preservation and so on), its own version has to
+# replace the base plugin's even though it loads second: those calls pass
+# ``override=True``.
+_register = functools.partial(register_plugin_module, _PLUGIN_DIR)
 
 
 # Register plugin settings first so service modules can import from src.settings.
