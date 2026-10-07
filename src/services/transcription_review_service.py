@@ -9,8 +9,8 @@ from ..models import (
     get_model_system_role,
 )
 from ..tracking.token_tracker import TokenTracker
-from .api_errors import handle_api_errors
 from .base_service import BaseService
+from .constants import MAX_RETRIES
 from .prompts import TranscriptionReviewPromptSpec
 from ..settings import (
     TRANSCRIPTION_REVIEW_ROLE,
@@ -185,9 +185,13 @@ class TranscriptionReviewService(BaseService):
                          shouldn't be flagged as an error.
 
         Returns:
-            A JSON-formatted string report (pretty-printed for readability),
-            or an empty string if the AI model's response had no usable
-            content.
+            A JSON-formatted string report (pretty-printed for readability).
+            A reply that is not JSON is returned as it came, so there is
+            still something to read.
+
+        Raises:
+            RuntimeError: If the model replied with nothing every time it was
+                asked.
         """
         model = self._get_model()
         system_role = get_model_system_role(model)
@@ -203,14 +207,29 @@ class TranscriptionReviewService(BaseService):
 
         logging.info(f"Reviewing transcription ({language}, {len(text)} chars) with model: {model}")
 
-        try:
+        def body(attempt: int) -> Optional[str]:
             response = self._call_api(model, system_role, system_prompt, user_prompt)
-        except Exception as e:
-            handle_api_errors(e, model)
-            raise
-
-        self._record_response_usage(response, model)
-        content = self._extract_response_content(response)
-        if content is not None:
+            self._record_response_usage(response, model)
+            content = self._extract_response_content(response)
+            if not content or not content.strip():
+                # Asked again, as an empty transcription is. Passed on, it
+                # showed the person a blank report as though nothing had
+                # been wrong with the text.
+                logging.warning(
+                    f"Transcription review came back empty "
+                    f"(attempt {attempt + 1}/{MAX_RETRIES}). Retrying..."
+                )
+                return None
             return self._inject_model_and_validate(content.strip(), model, language)
-        return ""
+
+        # The retry helper also gives a temporary server error another try,
+        # and turns a permanent one into the same message every other service
+        # gives, which a single unguarded call did not.
+        return self._run_with_retry(
+            body, model, "transcription_review",
+            timeout_msg=(
+                f"The review came back empty {MAX_RETRIES} times, so there is no "
+                "report to show. Trying again in a few minutes, or with another "
+                "model (-m), usually works."
+            ),
+        )

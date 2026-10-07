@@ -108,3 +108,63 @@ class TestReviewUsesTheModelsItWasToldTo:
         from src.settings import TRANSCRIPTION_REVIEW_ROLE
 
         assert base.TranscriptionReviewService.model_role.models == TRANSCRIPTION_REVIEW_ROLE.models
+
+
+class TestAnEmptyReview:
+    """Nothing back from the model is asked again, not shown as a blank report."""
+
+    @pytest.fixture
+    def service(self, monkeypatch):
+        module = sys.modules["src.services.transcription_review_service"]
+        monkeypatch.setattr("src.services.base_service.resolve_model", lambda **_: "gpt-4o")
+        monkeypatch.setattr("src.services.base_service.maybe_sync_model_pricing", lambda m: None)
+        monkeypatch.setattr("src.services.base_service.get_model_max_completion_tokens", lambda m, d: d)
+        monkeypatch.setattr(module, "get_model_system_role", lambda m: "system")
+        # Asking again normally waits a few seconds first; here it need not.
+        monkeypatch.setattr("src.services.base_service.RETRY_DELAY_SECONDS", 0)
+        tracker = MagicMock()
+        tracker.record_usage.return_value = MagicMock(total_cost=0.0)
+        return module.TranscriptionReviewService("fake-key", token_tracker=tracker)
+
+    def _replies(self, monkeypatch, service, *replies):
+        """Make the model give *replies* in turn: text, or an exception to raise."""
+        from types import SimpleNamespace
+
+        sent = []
+        queue = iter(replies)
+
+        def model(*args, **kwargs):
+            sent.append(args)
+            reply = next(queue)
+            if isinstance(reply, Exception):
+                raise reply
+            usage = SimpleNamespace(prompt_tokens=5, completion_tokens=10, total_tokens=15)
+            message = SimpleNamespace(content=reply)
+            return SimpleNamespace(id="r", model="gpt-4o", usage=usage,
+                                   choices=[SimpleNamespace(message=message, finish_reason="stop")])
+
+        monkeypatch.setattr(service, "_create_completion", model)
+        return sent
+
+    REPORT = '{"meta": {"language": "Japanese"}, "errors": []}'
+
+    @pytest.mark.parametrize("empty", [None, "", "  \n "], ids=["none", "nothing", "blank"])
+    def test_it_is_asked_again(self, monkeypatch, service, empty):
+        sent = self._replies(monkeypatch, service, empty, self.REPORT)
+        report = service.review_transcription("テキスト", "Japanese")
+        assert '"errors": []' in report and '"model": "gpt-4o"' in report
+        assert len(sent) == 2
+
+    def test_it_gives_up_saying_why_after_the_last_try(self, monkeypatch, service):
+        import src.services.base_service as base
+
+        self._replies(monkeypatch, service, *[""] * base.MAX_RETRIES)
+        with pytest.raises(RuntimeError, match="The review came back empty"):
+            service.review_transcription("テキスト", "Japanese")
+
+    def test_a_server_that_fails_for_a_moment_is_given_another_try(self, monkeypatch, service):
+        """Through the same retry every other service uses; one unguarded call had none."""
+        monkeypatch.setattr("src.services.base_service.is_transient_error", lambda e: True)
+        sent = self._replies(monkeypatch, service, ConnectionError("502 Bad Gateway"), self.REPORT)
+        assert '"errors": []' in service.review_transcription("テキスト", "Japanese")
+        assert len(sent) == 2
