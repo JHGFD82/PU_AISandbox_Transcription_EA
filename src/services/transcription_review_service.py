@@ -194,7 +194,7 @@ class TranscriptionReviewService(BaseService):
                 asked.
         """
         model = self._get_model()
-        system_role = get_model_system_role(model)
+        system_role = get_model_system_role(self._catalog_model_name(model))
         spec = TranscriptionReviewPromptSpec(
             language=language,
             kanbun=kanbun,
