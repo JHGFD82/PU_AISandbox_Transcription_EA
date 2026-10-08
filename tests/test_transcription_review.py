@@ -168,3 +168,39 @@ class TestAnEmptyReview:
         sent = self._replies(monkeypatch, service, ConnectionError("502 Bad Gateway"), self.REPORT)
         assert '"errors": []' in service.review_transcription("テキスト", "Japanese")
         assert len(sent) == 2
+
+
+class TestTheCatalogIsAskedByTheCatalogsName:
+    """A model on someone's own endpoint is looked up as ``endpoint:model``.
+
+    The request sends the name the endpoint knows the model by; the catalog
+    files what it knows — here, which role the instructions go under — under
+    the name ``-m`` takes. Asked by the first, it finds nothing and answers as
+    though for an unknown model.
+    """
+
+    def test_the_system_role_is_looked_up_with_the_endpoint_in_front(self, monkeypatch):
+        from types import SimpleNamespace
+
+        module = sys.modules["src.services.transcription_review_service"]
+        monkeypatch.setattr("src.services.base_service.get_model_max_completion_tokens", lambda m, d: d)
+        asked = []
+        monkeypatch.setattr(module, "get_model_system_role", lambda m: asked.append(m) or "developer")
+        tracker = MagicMock()
+        tracker.record_usage.return_value = MagicMock(total_cost=0.0)
+        service = module.TranscriptionReviewService("fake-key", token_tracker=tracker,
+                                                    model="qwen3.8:27b-mlx")
+        service._endpoint = SimpleNamespace(api_name="my_macbook_pro")
+        sent = []
+
+        def model(*args, **kwargs):
+            sent.append(kwargs.get("messages") or args)
+            usage = SimpleNamespace(prompt_tokens=5, completion_tokens=10, total_tokens=15)
+            message = SimpleNamespace(content='{"errors": []}')
+            return SimpleNamespace(id="r", model="qwen3.8:27b-mlx", usage=usage,
+                                   choices=[SimpleNamespace(message=message, finish_reason="stop")])
+
+        monkeypatch.setattr(service, "_create_completion", model)
+        service.review_transcription("テキスト", "Japanese")
+        assert asked == ["my_macbook_pro:qwen3.8:27b-mlx"]
+        assert "'role': 'developer'" in str(sent[0])

@@ -217,12 +217,13 @@ class ImageProcessorService(BaseService):
             ValueError: If the resolved model doesn't support image input.
         """
         model = self._get_model()
+        catalog_model = self._catalog_model_name(model)
 
         # Verify model supports vision
-        if not model_supports_vision(model):
+        if not model_supports_vision(catalog_model):
             vision_models = get_vision_capable_models()
             raise ValueError(
-                f"Model '{model}' does not support image processing. "
+                f"Model '{catalog_model}' does not support image processing. "
                 f"Please use one of the following vision-capable models: {vision_models}"
             )
 
@@ -235,8 +236,8 @@ class ImageProcessorService(BaseService):
             logging.error(f"Failed to process image {os.path.basename(file_path)}: {e}")
             raise
 
-        system_role = get_model_system_role(model)
-        max_tokens = self.custom_max_tokens if self.custom_max_tokens is not None else get_model_max_completion_tokens(model, OCR_MAX_TOKENS)
+        system_role = get_model_system_role(catalog_model)
+        max_tokens = self.custom_max_tokens if self.custom_max_tokens is not None else get_model_max_completion_tokens(catalog_model, OCR_MAX_TOKENS)
 
         # --- Pass 1: initial transcription ---
         if passes > 1 and not self._suppress_inline_print:
