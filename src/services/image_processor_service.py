@@ -5,7 +5,7 @@ import os
 from typing import Optional, Any
 
 from ..models import (
-    model_supports_vision, get_vision_capable_models,
+    model_supports_vision, cannot_read_images_message,
     get_model_system_role,
     get_model_max_completion_tokens,
 )
@@ -219,15 +219,20 @@ class ImageProcessorService(BaseService):
         model = self._get_model()
         catalog_model = self._catalog_model_name(model)
 
-        # Verify model supports vision
+        # The same explanation the base plugin gives: why this model was
+        # refused, what to do about it, and which models can read images.
         if not model_supports_vision(catalog_model):
-            vision_models = get_vision_capable_models()
-            raise ValueError(
-                f"Model '{catalog_model}' does not support image processing. "
-                f"Please use one of the following vision-capable models: {vision_models}"
-            )
+            raise ValueError(cannot_read_images_message(catalog_model))
 
         system_prompt, user_prompt = self._create_ocr_prompt(target_language, vertical=vertical, spread=spread)
+
+        # A blank page has nothing to read, and asked anyway a model is paid
+        # for the reply and may make up text to fill it.
+        if self.image_processor.is_blank_image(file_path):
+            logging.info(
+                f"Skipping blank image {os.path.basename(file_path)} — no API call made."
+            )
+            return ""
 
         # Convert image to data URL
         try:
