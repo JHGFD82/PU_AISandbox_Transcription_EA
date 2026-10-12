@@ -146,7 +146,7 @@ python main.py heller transcription_review jp -c
 
 | Flag | Description |
 |------|-------------|
-| `-i FILE/DIR`, `--input FILE/DIR` | Input image file path, or a folder of images to process in order. |
+| `-i FILE/DIR`, `--input FILE/DIR` | Input image file path, a PDF of scans (each page is read in turn), or a folder of images to process in order. |
 | `-o FILE`, `--output FILE` | Output file path. Extension determines format: `.txt`, `.pdf`, `.docx`. |
 
 ### Text layout

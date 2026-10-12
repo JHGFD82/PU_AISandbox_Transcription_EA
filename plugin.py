@@ -667,9 +667,17 @@ class TranscriptionPlugin:
                 sandbox.process_image_folder(input_path, target_language, output_file, vertical=vertical, spread=spread, passes=passes, workers=workers)
             else:
                 file_type = sandbox._detect_and_validate_file(input_path)
-                if file_type != 'image':
-                    raise CLIError(f"Transcribe command requires an image file or folder, but got {file_type}.")
-                sandbox.process_image(input_path, target_language, output_file, vertical=vertical, spread=spread, passes=passes)
+                if file_type == 'pdf':
+                    # A PDF of scans is read page by page, as the base
+                    # plugin's process_scanned_pdf() does for every language.
+                    sandbox.process_scanned_pdf(input_path, target_language, output_file, vertical=vertical, spread=spread, passes=passes, workers=workers)
+                elif file_type != 'image':
+                    raise CLIError(
+                        f"Transcribe reads images and PDFs of scans, but '{os.path.basename(input_path)}' "
+                        f"is {file_type}. Point -i at an image, a PDF, or a folder of scans."
+                    )
+                else:
+                    sandbox.process_image(input_path, target_language, output_file, vertical=vertical, spread=spread, passes=passes)
 
         else:  # transcription_review
             language: str = args.language_code  # already resolved by parse_single_language_code
