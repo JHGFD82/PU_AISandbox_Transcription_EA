@@ -5,6 +5,7 @@ import logging
 import re
 from typing import Any, Optional
 
+from ..max_tokens import MaxTokens
 from ..models import (
     get_model_system_role,
 )
@@ -47,7 +48,7 @@ class TranscriptionReviewService(BaseService):
         model: Optional[str] = None,
         temperature: Optional[float] = None,
         top_p: Optional[float] = None,
-        max_tokens: Optional[int] = None,
+        max_tokens: Optional[MaxTokens] = None,
     ):
         """Set up the service with the professor's API key and this run's model/sampling settings.
 
@@ -68,8 +69,8 @@ class TranscriptionReviewService(BaseService):
                          ``None`` to use the review default.
             top_p: A custom nucleus-sampling value (an alternative way of
                    controlling output variety), or ``None`` for the default.
-            max_tokens: A custom maximum response length in tokens, or
-                        ``None`` for the default.
+            max_tokens: A custom maximum response length in tokens, "max" for the
+                        longest answer the model can give, or ``None`` for the default.
         """
         super().__init__(api_key, professor, token_tracker, None, model, temperature, top_p, max_tokens)
 

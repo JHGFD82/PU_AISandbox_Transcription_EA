@@ -56,6 +56,10 @@ top_p = 0.5                # Focused nucleus sampling
 max_tokens = 4000          # JSON output; increase for very long transcriptions
 ```
 
+Any `max_tokens` can also be `"max"` (with the quotation marks), which asks each
+model for the longest answer it can give — see
+[Asking for the longest answer a model can give](https://github.com/JHGFD82/PU_AISandbox/blob/main/docs/configuration.md#asking-for-the-longest-answer-a-model-can-give).
+
 The plugin searches upward from its own directory for the nearest `settings.toml` that contains `[ocr]` or `[transcription_review]`, so you can also edit the root-level `settings.toml` in the main repo.
 
 ---
@@ -189,7 +193,7 @@ python main.py heller transcription_review jp -c
 | `-m MODEL`, `--model MODEL` | Model to use (e.g. `gpt-4o`, `openai/gpt-4o-mini`). Must support vision. |
 | `-t FLOAT`, `--temperature FLOAT` | Sampling temperature override (0.0–2.0). |
 | `-T FLOAT`, `--top-p FLOAT` | Nucleus sampling top-p override (0.0–1.0). |
-| `-M INT`, `--max-tokens INT` | Maximum response tokens (overrides `settings.toml` default). |
+| `-M INT`, `--max-tokens INT` | Maximum response tokens (overrides `settings.toml` default), or `max` for the longest answer the model can give. |
 
 ### Prompt notes
 

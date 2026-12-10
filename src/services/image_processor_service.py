@@ -4,10 +4,10 @@ import logging
 import os
 from typing import Optional, Any
 
+from ..max_tokens import MaxTokens
 from ..models import (
     model_supports_vision, cannot_read_images_message,
     get_model_system_role,
-    get_model_max_completion_tokens,
 )
 from .base_service import BaseService
 from ..console import print_pass_result
@@ -44,7 +44,7 @@ class ImageProcessorService(BaseService):
     # The base transcription plugin's role: same job, different languages.
     model_role = OCR_ROLE
 
-    def __init__(self, api_key: str, professor: Optional[str] = None, token_tracker: Optional[TokenTracker] = None, token_tracker_file: Optional[str] = None, model: Optional[str] = None, temperature: Optional[float] = None, top_p: Optional[float] = None, max_tokens: Optional[int] = None):
+    def __init__(self, api_key: str, professor: Optional[str] = None, token_tracker: Optional[TokenTracker] = None, token_tracker_file: Optional[str] = None, model: Optional[str] = None, temperature: Optional[float] = None, top_p: Optional[float] = None, max_tokens: Optional[MaxTokens] = None):
         """Set up the service with the professor's API key and this run's model/sampling settings.
 
         Args:
@@ -66,8 +66,8 @@ class ImageProcessorService(BaseService):
                          ``None`` to use the OCR default.
             top_p: A custom nucleus-sampling value (an alternative way of
                    controlling output variety), or ``None`` for the default.
-            max_tokens: A custom maximum response length in tokens, or
-                        ``None`` for the default.
+            max_tokens: A custom maximum response length in tokens, "max" for the
+                        longest answer the model can give, or ``None`` for the default.
         """
         super().__init__(api_key, professor, token_tracker, token_tracker_file, model, temperature, top_p, max_tokens)
         self.image_processor = ImageProcessor()
@@ -242,7 +242,9 @@ class ImageProcessorService(BaseService):
             raise
 
         system_role = get_model_system_role(catalog_model)
-        max_tokens = self.custom_max_tokens if self.custom_max_tokens is not None else get_model_max_completion_tokens(catalog_model, OCR_MAX_TOKENS)
+        # A length asked for with -M wins, as it does for every other service;
+        # otherwise this plugin's own setting, which may be "max".
+        max_tokens = self._max_tokens_for(catalog_model, OCR_MAX_TOKENS)
 
         # --- Pass 1: initial transcription ---
         if passes > 1 and not self._suppress_inline_print:
