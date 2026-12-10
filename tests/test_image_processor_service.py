@@ -50,7 +50,7 @@ class TestTheCatalogIsAskedByTheCatalogsName:
             asked.append(("max_tokens", m))
             raise RuntimeError("stop here")
 
-        monkeypatch.setattr(_module, "get_model_max_completion_tokens", max_tokens)
+        monkeypatch.setattr("src.services.base_service.get_model_max_completion_tokens", max_tokens)
         with pytest.raises(RuntimeError, match="stop here"):
             service.process_image_ocr("page.png", "Japanese")
         assert asked == [("role", "my_macbook_pro:qwen3.8:27b-mlx"),
@@ -80,3 +80,48 @@ class TestWhatTheBasePluginsServiceAlsoDoes:
                             lambda m: f"the base plugin's words about {m}")
         with pytest.raises(ValueError, match="the base plugin's words about gpt-4o"):
             service.process_image_ocr("page.png", "Japanese")
+
+
+class TestAskingForTheLongestAnswer:
+    """A response length of "max" — from -M, a job's form, or [ocr] in
+    preferences.toml — asks the model for the longest answer it can give, as
+    the base plugin's service does."""
+
+    @pytest.fixture
+    def sent(self, monkeypatch):
+        """Read a page as far as the request, and keep the length it asks for."""
+        lengths = []
+        monkeypatch.setattr(_module, "model_supports_vision", lambda m: True)
+        monkeypatch.setattr(_module, "get_model_system_role", lambda m: "system")
+        monkeypatch.setattr("src.services.base_service.get_model_max_output_tokens",
+                            {"gpt-4o": 16384}.get)
+        monkeypatch.setattr("src.models.catalog.get_model_max_output_tokens",
+                            {"gpt-4o": 16384}.get)
+
+        def stop(model, system_role, system_prompt, user_prompt, data_url, max_tokens):
+            lengths.append(max_tokens)
+            raise RuntimeError("stop here")
+
+        def read(service):
+            monkeypatch.setattr(service.image_processor, "is_blank_image", lambda p: False)
+            monkeypatch.setattr(service.image_processor, "local_image_to_data_url", lambda p: "data:")
+            monkeypatch.setattr(service, "_call_ocr_api", stop)
+            # Raised inside the request, so it comes back wrapped.
+            with pytest.raises(Exception, match="stop here"):
+                service.process_image_ocr("page.png", "Japanese")
+            return lengths[-1]
+        return read
+
+    def test_dash_m_max_asks_for_the_models_limit(self, sent):
+        from src.max_tokens import ModelMaximum
+        service = _module.ImageProcessorService("fake-key", token_tracker=SimpleNamespace(),
+                                                model="gpt-4o", max_tokens=ModelMaximum())
+        assert sent(service) == 16384
+
+    def test_a_max_setting_asks_for_the_models_limit(self, monkeypatch, sent):
+        from src.max_tokens import ModelMaximum
+        monkeypatch.setattr(_module, "OCR_MAX_TOKENS", ModelMaximum(4000))
+        service = _module.ImageProcessorService("fake-key", token_tracker=SimpleNamespace(),
+                                                model="gpt-4o")
+        assert sent(service) == 16384
+
